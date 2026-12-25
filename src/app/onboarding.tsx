@@ -7,6 +7,7 @@ import { Btn, Card, Chip, Icon, Row, Screen, Segmented, Toggle, Txt } from '@/co
 import { defaultWeekdays, suggestTemplate, templateById, type PlanAnswers } from '@/data/catalog/programs';
 import { t, weekdayName, type StringKey } from '@/i18n';
 import { useApp } from '@/state/app';
+import { RestoreBackup } from '@/screens/backup/restore-backup';
 import { cloudEnabled } from '@/sync/cloud';
 import { spacing } from '@/theme';
 
@@ -78,6 +79,7 @@ export default function Onboarding() {
             <View style={{ gap: spacing.sm }}><Txt variant="headline">{t('onb.goal.q')}</Txt><Options options={GOALS.map((o) => ({ value: o.value, label: t(o.label) }))} value={a.goal} onChange={(goal) => setA({ ...a, goal })} /></View>
             <View style={{ gap: spacing.sm }}><Txt variant="headline">{t('onb.exp.q')}</Txt><Options options={EXPERIENCE.map((o) => ({ value: o.value, label: t(o.label) }))} value={a.experience} onChange={(experience) => setA({ ...a, experience })} /></View>
             <Txt variant="caption" tone="textMuted">{t('onb.optional')}</Txt>
+            <RestoreBackup firstRun onDone={async () => { await app.setPrefs({ onboarded: true }); router.replace('/'); }} />
           </>
         ) : null}
         {step === 1 ? (

@@ -262,6 +262,7 @@ Try each item on **both** phones. Write down what happens if something looks wro
 - [ ] Phone Settings → dark mode: the screens are still readable
 - [ ] iPhone: VoiceOver on (Settings → Accessibility). Android: TalkBack on. Can you start a workout and complete a set?
 - [ ] Profile → Privacy and data → **Export everything**: a file is offered to save or share
+- [ ] Same screen → **Restore from a backup**: pick that file; it says everything is already on this device. On a second phone, or after erasing, **I have a backup** on the first setup screen brings everything back
 
 **Then send me:** your phone models, what worked, what didn't (with screenshots). I fix the problems and push new commits; you repeat Steps 10 and 11 to get the fixed version.
 

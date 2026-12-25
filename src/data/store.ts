@@ -1,5 +1,5 @@
 import type { Db, SqlValue } from './db';
-import { SYNCED_TABLES, type SyncedTable } from './schema';
+import { LOCAL_USER_TABLES, SYNCED_TABLES, type SyncedTable } from './schema';
 
 export type Row = Record<string, SqlValue>;
 type Listener = (tables: Set<string>) => void;
@@ -68,7 +68,7 @@ export class Store {
   async columnsOf(table: string): Promise<string[]> {
     let cols = this.columns.get(table);
     if (!cols) {
-      assertTable(table);
+      if (!(LOCAL_USER_TABLES as readonly string[]).includes(table)) assertTable(table);
       cols = (await this.db.all<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name);
       this.columns.set(table, cols);
     }

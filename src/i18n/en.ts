@@ -15,6 +15,8 @@ export const en = {
   'fallback.missing.body': 'It may have been deleted or moved, possibly on another device.',
 
   // errors
+  'err.backup_invalid': 'This is not a Kinset backup. Choose the JSON file made with Export.', 'err.backup_newer': 'This backup was made by a newer version of the app. Update the app and try again.',
+  'err.backup_damaged': 'This backup is damaged and was not restored. Your data is unchanged.',
   'err.generic': 'Something went wrong. Your data is unchanged.',
   'err.name_required': 'Enter a name.', 'err.template_missing': 'That starter plan is not available.', 'err.program_missing': 'That plan no longer exists.',
   'err.exercise_missing': 'That exercise is no longer available.', 'err.set_missing': 'That set no longer exists.',
@@ -275,6 +277,11 @@ export const en = {
   'privacy.fonts': 'Inter typeface, SIL Open Font License 1.1. Icons: Ionicons, MIT License.',
   'export.title': 'Export', 'export.note': 'Exports include every entry you own, also from trackers that are turned off. Values use kg, mL, g, m, s and kcal.',
   'export.json': 'Everything (JSON)', 'export.csv': 'Single table (CSV)', 'export.done': 'Exported {count} records', 'export.failed': 'Export did not complete. Try again.',
+  'restore.title': 'Restore', 'restore.note': 'Bring back an “Everything (JSON)” export, for example on a new phone. Only entries missing on this device are added. Nothing here is overwritten or removed.',
+  'restore.pick': 'Restore from a backup', 'restore.firstRun': 'I have a backup', 'restore.from': 'Backup from {date}', 'restore.adds': 'Will be added', 'restore.nothing': 'Everything in this backup is already on this device.',
+  'restore.kept': '{count} entries are already here and stay as they are.', 'restore.kept_one': '{count} entry is already here and stays as it is.', 'restore.kept_other': '{count} entries are already here and stay as they are.',
+  'restore.other': 'Other entries', 'restore.settings': 'Use the settings from the backup', 'restore.settings.hint': 'Units, targets, trackers and quiet hours. Replaces the current ones.',
+  'restore.cta': 'Restore', 'restore.done': '{count} entries restored', 'restore.done_one': '{count} entry restored', 'restore.done_other': '{count} entries restored', 'restore.demo': 'Leave demo mode to restore a backup.',
   'export.table.sessions': 'Workouts', 'export.table.session_exercises': 'Workout exercises', 'export.table.session_sets': 'Workout sets', 'export.table.programs': 'Plans',
   'export.table.scheduled_workouts': 'Schedule', 'export.table.food_logs': 'Food diary', 'export.table.planned_meals': 'Meal plan', 'export.table.foods': 'Your foods',
   'export.table.recipes': 'Recipes', 'export.table.water_logs': 'Water', 'export.table.sleep_logs': 'Sleep', 'export.table.measurements': 'Body measurements',

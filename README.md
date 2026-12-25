@@ -108,7 +108,7 @@ src/
   screens/        Screen-private components (set editor, portion form, progression card)
   components/     Shared UI: tokens-driven primitives, chart, exercise picker, feedback (dialogs/toasts)
   domain/         Pure rules: time zones/DST, units, workout totals, records, progression, nutrition, sleep, review
-  data/           SQLite schema + migrations, write store with outbox, repositories, catalogs, export, barcode provider
+  data/           SQLite schema + migrations, write store with outbox, repositories, catalogs, export + restore, barcode provider
   sync/           Sync engine (push/pull), guest-data attach, Supabase client and transport
   state/          App provider (partitions, prefs, sync triggers), live queries, reminders, loaders
   theme/          Design tokens (colour palettes, type ramp, spacing, radii, elevation)

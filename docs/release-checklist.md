@@ -34,6 +34,7 @@ Legend: **Pass (auto)** = verified by automated tests (unit/integration, server,
 | Weekly review with explainable next action; weekly check-in | Pass (domain, web) | Blocked | Blocked |
 | Settings: units, week start, increments, trackers, targets, theme, presets, meal names | Pass (web) | Blocked | Blocked |
 | Export JSON + per-table CSV via share sheet, including hidden tracker data | Pass (repo test, web e2e download) | Blocked | Blocked |
+| Restore from a JSON export (Privacy, and first setup step): preview, adds only what is missing | Pass (repo tests, web e2e) | Blocked | Blocked |
 | Local erase | Implemented | Blocked | Blocked |
 | Demo mode separate from guest/account data | Pass (web) | Blocked | Blocked |
 | Account sign-up/in, guest merge prompt, sync status, conflicts UI, sign-out choices, reauthenticated deletion | Server logic Pass (Postgres tests); app UI implemented | Blocked (needs backend + device) | Blocked |

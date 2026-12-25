@@ -8,6 +8,7 @@ import { BASELINE_ATTRIBUTION } from '@/data/catalog/foods';
 import type { ExportBundle } from '@/data/export';
 import { t, type StringKey } from '@/i18n';
 import { useApp } from '@/state/app';
+import { RestoreBackup } from '@/screens/backup/restore-backup';
 import { shareCsv, shareJson } from '@/state/export-share';
 import { spacing } from '@/theme';
 import { nowMs } from '@/domain/clock';
@@ -50,6 +51,12 @@ export default function Privacy() {
             <ListItem testID={`export-csv-${tb}`} title={t(`export.table.${tb}` as StringKey)} onPress={() => void run(() => shareCsv(app.db, tb, nowMs()))} />
           </View>
         ))}
+      </Card>
+
+      <SectionTitle>{t('restore.title')}</SectionTitle>
+      <Card style={{ gap: spacing.sm }}>
+        <Txt variant="caption" tone="textMuted">{t('restore.note')}</Txt>
+        {app.isDemo ? <Txt tone="textMuted">{t('restore.demo')}</Txt> : <RestoreBackup />}
       </Card>
 
       <SectionTitle>{t('privacy.erase')}</SectionTitle>
