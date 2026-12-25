@@ -1,5 +1,5 @@
-import type { Coach, CoachCtx } from '@/data/coach';
-import { isProposalTool, LIMITS, type ProviderId, type SafetyFlag, type ToolCall, type ToolResult, TOOL_BY_NAME } from './contract';
+import type { Coach, CoachCtx, NewCoachMessage } from '@/data/coach';
+import { isProposalTool, LIMITS, type ProviderId, type SafetyFlag, type ToolCall, type ToolResult, TOOL_BY_NAME, type TurnInput } from './contract';
 import { CoachError, type CoachTransport } from './transport';
 
 export type EngineEvent =
@@ -18,7 +18,8 @@ export interface SendResult {
 /**
  * Runs one user message through the model, answering tool calls on the device.
  * Read tools return local summaries; proposal tools create pending cards (never applied here).
- * Every step is written to local history before the next request, so a crash loses at most one round.
+ * The whole exchange is saved in one transaction once the model has finished, so a dropped connection or a
+ * crash between tool rounds never leaves a history that still waits for tool results (which no provider accepts).
  */
 export class CoachEngine {
   constructor(
@@ -51,7 +52,7 @@ export class CoachEngine {
         return await this.run(threadId, provider as ProviderId, trimmed, context, notes);
       } catch (e) {
         // A conversation the server can't continue (provider switched, broken history) restarts once.
-        if (!restarted && e instanceof CoachError && (e.code === 'provider_mismatch' || (e.code === 'invalid_request' && /start a new/.test(e.message)))) {
+        if (!restarted && e instanceof CoachError && (e.code === 'provider_mismatch' || (e.code === 'invalid_request' && /start a new|waiting for tool results/.test(e.message)))) {
           restarted = true;
           threadId = null;
           this.onEvent({ type: 'new_thread', reason: e.code === 'provider_mismatch' ? 'provider_changed' : 'restarted' });
@@ -66,31 +67,52 @@ export class CoachEngine {
   private async pendingNotes(threadId: string): Promise<string[]> {
     const msgs = await this.coach.listMessages(threadId);
     const lastUser = msgs.map((m) => m.role).lastIndexOf('user');
-    return msgs.slice(lastUser + 1).filter((m) => m.role === 'event').map((m) => m.display_text).slice(-5);
+    // A card can be decided while the reply that proposed it is still being written: that event is stored
+    // before the exchange, but happened after the user's message.
+    const since = msgs[lastUser]?.created_at ?? 0;
+    return msgs.filter((m, i) => m.role === 'event' && (i > lastUser || m.created_at > since)).map((m) => m.display_text).slice(-5);
   }
 
   private async run(threadId: string, provider: ProviderId, text: string, context: string, notes: string[]): Promise<SendResult> {
     const proposals: string[] = [];
-    let res = await this.transport.turn({ threadProvider: provider, history: await this.coach.history(threadId), input: { type: 'user', text, context, notes } });
-    const now = () => this.ctx().now;
-    // The user's text and the appended native messages are stored together.
-    await this.coach.appendMessages(threadId, [
-      { role: 'user', displayText: text, native: res.append[0], safety: res.safetyFlags },
-      ...res.append.slice(1).map((n) => ({ role: 'assistant' as const, displayText: res.text, native: n })),
-    ], now());
+    try {
+      return await this.exchange(threadId, provider, text, context, notes, proposals);
+    } catch (e) {
+      // The message will be sent again: cards from this attempt would show up twice.
+      await this.coach.discardProposed(proposals);
+      throw e;
+    }
+  }
+
+  private async exchange(threadId: string, provider: ProviderId, text: string, context: string, notes: string[], proposals: string[]): Promise<SendResult> {
+    const stored = await this.coach.history(threadId);
+    const items: NewCoachMessage[] = [];
+    const turn = (input: TurnInput) => this.transport.turn({ threadProvider: provider, history: [...stored, ...items.map((i) => i.native)], input });
+    const askedAt = this.ctx().now;
+    let res = await turn({ type: 'user', text, context, notes });
+    items.push(
+      { role: 'user', displayText: text, native: res.append[0], safety: res.safetyFlags, at: askedAt },
+      ...res.append.slice(1).map((n) => ({ role: 'assistant' as const, displayText: res.text, native: n, at: this.ctx().now })),
+    );
     const safety = res.safetyFlags;
     for (let round = 1; res.stop === 'tool'; round++) {
-      const results: ToolResult[] = [];
       const lastRound = round >= LIMITS.maxRoundsPerMessage;
+      const results: ToolResult[] = [];
       for (const call of res.toolCalls) results.push(lastRound ? this.budgetUsed(call) : await this.execute(threadId, call, proposals));
-      res = await this.transport.turn({ threadProvider: provider, history: await this.coach.history(threadId), input: { type: 'tool_results', results } });
-      await this.coach.appendMessages(threadId, res.append.map((n, i) => ({
-        role: i === 0 ? ('tool' as const) : ('assistant' as const), displayText: i === 0 ? '' : res.text, native: n,
-      })), now());
-      if (lastRound && res.stop === 'tool') {
-        return { threadId, text: res.text, proposals, safetyFlags: safety, stop: 'round_limit', remainingToday: res.remainingToday };
-      }
+      res = await turn({ type: 'tool_results', results });
+      items.push(...res.append.map((n, i) => ({
+        role: i === 0 ? ('tool' as const) : ('assistant' as const), displayText: i === 0 ? '' : res.text, native: n, at: this.ctx().now,
+      })));
+      if (lastRound) break;
     }
+    const now = this.ctx().now;
+    if (res.stop === 'tool') {
+      // Out of rounds with calls still open: show the exchange, but keep it out of what is replayed to the model.
+      const visible = items.filter((i) => i.role === 'user' || (i.role === 'assistant' && i.displayText));
+      await this.coach.appendMessages(threadId, visible.map(({ native: _n, ...i }) => i), now);
+      return { threadId, text: res.text, proposals, safetyFlags: safety, stop: 'round_limit', remainingToday: res.remainingToday };
+    }
+    await this.coach.appendMessages(threadId, items, now);
     return { threadId, text: res.text, proposals, safetyFlags: safety, stop: res.stop, remainingToday: res.remainingToday };
   }
 

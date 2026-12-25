@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFeedback } from '@/components/feedback';
 import { useTheme } from '@/components/theme-context';
 import { Banner, Btn, Card, Empty, IconBtn, ListItem, Loading, Row, Screen, SectionTitle, Sheet, Txt } from '@/components/ui';
-import { contextLine, type CoachConfig } from '@/coach/contract';
+import { contextLine, screenMessage, type CoachConfig } from '@/coach/contract';
 import { CoachEngine, type EngineEvent } from '@/coach/engine';
 import { CoachError } from '@/coach/transport';
 import type { CoachAction, CoachMessage } from '@/data/coach';
@@ -21,7 +21,7 @@ import { cloudEnabled } from '@/sync/cloud';
 
 const DATA_TABLES = ['sessions', 'session_sets', 'scheduled_workouts', 'programs', 'water_logs', 'sleep_logs', 'checkins', 'reminders', 'prefs', 'progression_decisions'];
 
-type TimelineItem = { at: number; seq: number; kind: 'msg'; msg: CoachMessage } | { at: number; seq: number; kind: 'action'; action: CoachAction };
+type TimelineItem = { at: number; seq: number; kind: 'msg'; msg: Pick<CoachMessage, 'id' | 'role' | 'display_text'> } | { at: number; seq: number; kind: 'action'; action: CoachAction };
 
 function errorMessage(e: unknown): string {
   if (e instanceof CoachError) {
@@ -48,6 +48,8 @@ export default function CoachScreen() {
   const [freshThread, setFreshThread] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  /** Shown until the exchange is saved. */
+  const [outgoing, setOutgoing] = useState<{ text: string; at: number } | null>(null);
   const [activity, setActivity] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,13 +76,18 @@ export default function CoachScreen() {
     return () => { alive = false; };
   }, [transport]);
 
+  const unsaved = outgoing && !(messages ?? []).some((m) => m.role === 'user' && m.created_at >= outgoing.at) ? outgoing : null;
   const timeline: TimelineItem[] = [
+    ...(unsaved ? [{ at: unsaved.at, seq: 0, kind: 'msg' as const, msg: { id: 'outgoing', role: 'user' as const, display_text: unsaved.text } }] : []),
     ...(messages ?? []).filter((m) => m.role === 'user' || m.role === 'event' || (m.role === 'assistant' && m.display_text)).map((m) => ({ at: m.created_at, seq: m.seq, kind: 'msg' as const, msg: m })),
     ...(actions ?? []).filter((a) => a.thread_id === threadId && threadId != null).map((a) => ({ at: a.created_at, seq: 0.5, kind: 'action' as const, action: a })),
   ].sort((x, y) => x.at - y.at || x.seq - y.seq);
   // Assistant replies are stored once per round; show each distinct text once.
   const shown = timeline.filter((it, i) => !(it.kind === 'msg' && it.msg.role === 'assistant' && timeline.slice(i + 1).some((n) => n.kind === 'msg' && n.msg.role === 'assistant' && n.msg.display_text === it.msg.display_text)));
   const lastUser = [...(messages ?? [])].reverse().find((m) => m.role === 'user');
+
+  // Screened on the device too, so the warning is there while waiting and when the message could not be sent.
+  const warn = unsaved ? screenMessage(unsaved.text).length > 0 : (lastUser?.safety.length ?? 0) > 0 || (errorText != null && screenMessage(text).length > 0);
 
   const recordDecision = async (a: CoachAction, applied: boolean) => {
     if (!a.thread_id) return;
@@ -92,6 +99,7 @@ export default function CoachScreen() {
     if (!transport || !text.trim() || sending) return;
     const message = text;
     setText('');
+    setOutgoing({ text: message.trim(), at: nowMs() });
     setSending(true);
     setErrorText(null);
     setNotice(null);
@@ -113,6 +121,7 @@ export default function CoachScreen() {
       setErrorText(errorMessage(e));
     } finally {
       setSending(false);
+      setOutgoing(null);
       setActivity(null);
       setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 100);
     }
@@ -127,7 +136,7 @@ export default function CoachScreen() {
         {chatBlocked == null ? <IconBtn icon="create-outline" label={t('coach.newChat')} onPress={() => { setFreshThread(true); setNotice(null); setErrorText(null); }} testID="coach-new" /> : null}
       </Row>}>
       <ScrollView ref={scroll} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xl, maxWidth: 640, width: '100%', alignSelf: 'center' }}
-        keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+        keyboardShouldPersistTaps="handled" onContentSizeChange={() => { if (chatBlocked == null && shown.length > 0) scroll.current?.scrollToEnd({ animated: false }); }}>
         <Txt variant="caption" tone="textMuted">{t('coach.disclaimer')}</Txt>
 
         <SectionTitle>{t('coach.insights')}</SectionTitle>
@@ -159,8 +168,8 @@ export default function CoachScreen() {
             {shown.length === 0 ? <Empty icon="chatbubbles-outline" title={t('coach.empty.title')} body={t('coach.empty.body')} /> : null}
             {shown.map((it) => it.kind === 'action'
               ? <ProposalCard key={it.action.id} action={it.action} testID={`chat-proposal-${it.action.tool}`} onDecided={(a, applied) => void recordDecision(a, applied)} />
-              : <Bubble key={it.msg.id} msg={it.msg} />)}
-            {lastUser && lastUser.safety.length > 0 ? (
+              : <Bubble key={it.msg.id} role={it.msg.role} text={it.msg.display_text} />)}
+            {warn ? (
               <Banner tone="danger" icon="medkit-outline" text={t('coach.safetyBanner')} />
             ) : null}
             {sending ? <Txt testID="coach-activity" variant="caption" tone="textMuted" accessibilityLiveRegion="polite">{activity ?? t('coach.thinking')}</Txt> : null}
@@ -216,14 +225,14 @@ function SheetProposal({ id, onDone }: { id: string; onDone: () => void }) {
   return <ProposalCard action={data} testID="sheet-proposal" onDecided={() => onDone()} />;
 }
 
-function Bubble({ msg }: { msg: CoachMessage }) {
+function Bubble({ role, text }: { role: CoachMessage['role']; text: string }) {
   const { c } = useTheme();
-  if (msg.role === 'event') return <Txt variant="caption" tone="textMuted" style={{ textAlign: 'center' }}>{msg.display_text}</Txt>;
-  const mine = msg.role === 'user';
+  if (role === 'event') return <Txt variant="caption" tone="textMuted" style={{ textAlign: 'center' }}>{text}</Txt>;
+  const mine = role === 'user';
   return (
-    <View testID={mine ? 'bubble-user' : 'bubble-coach'} accessibilityLabel={`${mine ? t('coach.you') : t('coach.title')}: ${msg.display_text}`}
+    <View testID={mine ? 'bubble-user' : 'bubble-coach'} accessibilityLabel={`${mine ? t('coach.you') : t('coach.title')}: ${text}`}
       style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '88%', backgroundColor: mine ? c.primary : c.surface, borderColor: c.border, borderWidth: mine ? 0 : 1, borderRadius: radius.lg, padding: spacing.md }}>
-      <Txt tone={mine ? 'onPrimary' : 'text'} selectable>{msg.display_text}</Txt>
+      <Txt tone={mine ? 'onPrimary' : 'text'} selectable>{text}</Txt>
     </View>
   );
 }

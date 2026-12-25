@@ -122,3 +122,25 @@ test('chat: rate limit and safety warning are shown; the typed message is kept',
   await expect(page.getByTestId('bubble-coach').last()).toContainText('get checked by a doctor');
   await expect(page.getByText(/contact a doctor or your local emergency number/)).toBeVisible();
 });
+
+test('chat: a connection lost between lookups does not break the conversation', async ({ page }) => {
+  let drop = true;
+  await mockBackend(page, (req) => {
+    const last = req.history?.at(-1) as { role?: string; content?: { type: string }[] } | undefined;
+    if (req.input.type === 'user') {
+      if (last?.role === 'assistant' && last.content?.some((b) => b.type === 'tool_use')) return { status: 400, error: { error: { code: 'invalid_request', message: 'the last assistant message is waiting for tool results' } } };
+      return { toolCalls: [{ id: 't1', name: 'get_hydration_summary', input: { days: 7 } }] };
+    }
+    if (drop) { drop = false; return { status: 502, error: { error: { code: 'provider_error', message: 'down' } } }; }
+    return { text: 'You have not logged water this week.' };
+  });
+  await signedIn(page);
+  await id(page, 'coach-consent-agree').click();
+  await id(page, 'coach-input').fill('How is my water?');
+  await id(page, 'coach-send').click();
+  await expect(id(page, 'coach-input')).toHaveValue('How is my water?');
+  await expect(page.getByTestId('bubble-user')).toHaveCount(0);
+  await id(page, 'coach-send').click();
+  await expect(page.getByTestId('bubble-coach').last()).toContainText('You have not logged water');
+  await expect(page.getByTestId('bubble-user')).toHaveCount(1);
+});

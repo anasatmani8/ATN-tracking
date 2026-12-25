@@ -108,4 +108,57 @@ describe('coach engine', () => {
     expect((await env.coach.history(r.threadId)).length).toBe(before);
     await expect(new CoachEngine(env.coach, failing, () => ctx).send(r.threadId, '   ', 'c')).rejects.toMatchObject({ code: 'invalid_request' });
   });
+
+  /** Applies the server's rule: a user message is refused while the history still waits for tool results. */
+  function strict(t: CoachTransport): CoachTransport {
+    return {
+      config: t.config,
+      turn: async (req) => {
+        const last = req.history.at(-1) as { role?: string; content?: { type: string }[] } | undefined;
+        const waiting = last?.role === 'assistant' && Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use');
+        if (req.input.type === 'user' && waiting) throw new CoachError('invalid_request', 'the last assistant message is waiting for tool results');
+        return t.turn(req);
+      },
+    };
+  }
+
+  test('losing the connection between tool rounds leaves the chat usable, with nothing half-saved', async () => {
+    const env = await makeEnv();
+    const ok = scripted([() => ({ text: 'Hello.' })]);
+    const first = await new CoachEngine(env.coach, ok.t, () => ctx).send(null, 'Hi', 'c');
+    const before = await env.coach.listMessages(first.threadId);
+    const dropped = scripted([
+      () => ({ toolCalls: [{ id: 'p', name: 'propose_set_targets', input: { water_ml: 2500, sleep_min: null, kcal: null, protein_g: null, reason: 'r' } }] }),
+      () => { throw new CoachError('network', 'offline'); },
+    ]);
+    await expect(new CoachEngine(env.coach, strict(dropped.t), () => ctx).send(first.threadId, 'Set a water goal', 'c')).rejects.toMatchObject({ code: 'network' });
+    expect(await env.coach.listMessages(first.threadId)).toEqual(before);
+    // The card from the failed attempt goes too, so a retry cannot show it twice.
+    expect(await env.coach.listActions()).toEqual([]);
+    const retry = scripted([() => ({ text: 'Done.' })]);
+    const r = await new CoachEngine(env.coach, strict(retry.t), () => ctx).send(first.threadId, 'Set a water goal', 'c');
+    expect(r).toMatchObject({ threadId: first.threadId, stop: 'done', text: 'Done.' });
+  });
+
+  test('a reply that runs out of tool rounds does not block the next message', async () => {
+    const env = await makeEnv();
+    const loop = Array.from({ length: 7 }, (_, i) => () => ({ text: i === 6 ? 'Still looking.' : '', toolCalls: [{ id: `t${i}`, name: 'get_profile', input: {} }] }));
+    const r = await new CoachEngine(env.coach, strict(scripted(loop).t), () => ctx).send(null, 'Analyse', 'c');
+    expect(r.stop).toBe('round_limit');
+    expect((await env.coach.listMessages(r.threadId)).map((m) => m.display_text)).toEqual(['Analyse', 'Still looking.']);
+    const next = await new CoachEngine(env.coach, strict(scripted([() => ({ text: 'Sure.' })]).t), () => ctx).send(r.threadId, 'Shorter please', 'c');
+    expect(next).toMatchObject({ threadId: r.threadId, text: 'Sure.' });
+  });
+
+  test('a chat already stuck by an older version recovers in a new conversation', async () => {
+    const env = await makeEnv();
+    const stuck = await env.coach.createThread('anthropic', ctx.now);
+    await env.coach.appendMessages(stuck, [
+      { role: 'user', displayText: 'q', native: { role: 'user', content: 'q' } },
+      { role: 'assistant', displayText: '', native: { role: 'assistant', content: [{ type: 'tool_use', id: 'z', name: 'get_profile', input: {} }] } },
+    ], ctx.now);
+    const r = await new CoachEngine(env.coach, strict(scripted([() => ({ text: 'Back.' })]).t), () => ctx).send(stuck, 'hello?', 'c');
+    expect(r).toMatchObject({ stop: 'done', text: 'Back.' });
+    expect(r.threadId).not.toBe(stuck);
+  });
 });

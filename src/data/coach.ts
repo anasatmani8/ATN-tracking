@@ -46,6 +46,16 @@ export interface Preview {
   undoable: boolean;
 }
 
+export interface NewCoachMessage {
+  role: CoachMessage['role'];
+  displayText: string;
+  /** Provider-native message replayed to the model; leave out for display-only rows. */
+  native?: unknown;
+  safety?: string[];
+  /** When it happened; defaults to the time of saving. */
+  at?: number;
+}
+
 export interface CoachAction {
   id: string;
   thread_id: string | null;
@@ -129,18 +139,27 @@ export class Coach {
   }
 
   /** Append in one transaction so a crash never leaves half a turn in the history. */
-  async appendMessages(threadId: string, items: { role: CoachMessage['role']; displayText: string; native?: unknown; safety?: string[] }[], now: number): Promise<void> {
+  async appendMessages(threadId: string, items: NewCoachMessage[], now: number): Promise<void> {
     if (items.length === 0) return;
     await this.store.tx(async () => {
       const max = await this.db.first<{ m: number | null }>('SELECT MAX(seq) AS m FROM coach_messages WHERE thread_id = ?', [threadId]);
       let seq = (max?.m ?? -1) + 1;
       for (const it of items) {
         await this.db.run('INSERT INTO coach_messages (id, thread_id, seq, role, display_text, native, safety, created_at) VALUES (?,?,?,?,?,?,?,?)',
-          [newId(), threadId, seq++, it.role, it.displayText, it.native === undefined ? null : JSON.stringify(it.native), JSON.stringify(it.safety ?? []), now]);
+          [newId(), threadId, seq++, it.role, it.displayText, it.native === undefined ? null : JSON.stringify(it.native), JSON.stringify(it.safety ?? []), it.at ?? now]);
       }
       const title = items.find((i) => i.role === 'user')?.displayText.slice(0, 60);
       await this.db.run(`UPDATE coach_threads SET updated_at = ?, title = CASE WHEN title = '' AND ? IS NOT NULL THEN ? ELSE title END WHERE id = ?`, [now, title ?? null, title ?? '', threadId]);
       this.store.touch('coach_messages', 'coach_threads');
+    });
+  }
+
+  /** Drop cards from an exchange that failed before it was saved. Anything the user already decided stays in the log. */
+  async discardProposed(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.store.tx(async () => {
+      for (const id of ids) await this.db.run(`DELETE FROM coach_actions WHERE id = ? AND status = 'proposed'`, [id]);
+      this.store.touch('coach_actions');
     });
   }
 
