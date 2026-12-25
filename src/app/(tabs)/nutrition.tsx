@@ -10,7 +10,7 @@ import { NUTRIENT_KEYS, sumNutrients } from '@/domain/nutrition';
 import { addDays } from '@/domain/time';
 import { formatDate, t, type StringKey } from '@/i18n';
 import { useApp, useLive } from '@/state/app';
-import { useFmt } from '@/state/hooks';
+import { useFmt, useSelectedDay } from '@/state/hooks';
 import { spacing } from '@/theme';
 import { nowMs } from '@/domain/clock';
 
@@ -21,7 +21,7 @@ export default function NutritionTab() {
   const fmt = useFmt();
   const router = useRouter();
   const { toast } = useFeedback();
-  const [date, setDate] = useState(app.today);
+  const [date, setDate] = useSelectedDay();
   const [view, setView] = useState<'diary' | 'plan'>('diary');
   const { prefs } = app;
   const { data } = useLive(async (a) => ({

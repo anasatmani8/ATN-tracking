@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { currentLocale, t, type StringKey } from '@/i18n';
 import { formatDistance, formatNumber, formatVolume, formatWeight, fromKg, fromMeters, fromMl, parseDecimal, round, toKg, toMeters, toMl } from '@/domain/units';
 import { AppError } from '@/data/training';
+import type { LocalDate } from '@/domain/time';
 import { useApp } from './app';
 
 /** Ticks while mounted so timers re-derive from persisted timestamps. */
@@ -13,6 +14,16 @@ export function useNow(intervalMs = 1000, enabled = true): number {
     return () => clearInterval(id);
   }, [intervalMs, enabled]);
   return now;
+}
+
+/**
+ * The day a screen shows. Until the user picks another day it follows the clock, so an app left
+ * open overnight moves on to the new day instead of logging to yesterday.
+ */
+export function useSelectedDay(): [LocalDate, (d: LocalDate) => void] {
+  const { today } = useApp();
+  const [picked, setPicked] = useState<LocalDate | null>(null);
+  return [picked ?? today, (d) => setPicked(d === today ? null : d)];
 }
 
 /** Display/input conversions bound to the user's unit preferences. Canonical values never change. */

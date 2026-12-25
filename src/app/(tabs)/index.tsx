@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,7 +12,7 @@ import { Banner, Btn, Card, Chip, Icon, Loading, ProgressBar, Row, Sheet, Txt, t
 import { addDays, formatHoursMinutes } from '@/domain/time';
 import { formatDate, t } from '@/i18n';
 import { useApp, useLive } from '@/state/app';
-import { errorText, useFmt } from '@/state/hooks';
+import { errorText, useFmt, useSelectedDay } from '@/state/hooks';
 import { DAY_TABLES, loadDay } from '@/state/today';
 import { radius, spacing, type } from '@/theme';
 import type { CoachAction } from '@/data/coach';
@@ -48,7 +49,8 @@ export default function Today() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { toast } = useFeedback();
-  const [date, setDate] = useState(app.today);
+  const [date, setDate] = useSelectedDay();
+  const focused = useIsFocused();
   const [moveOpen, setMoveOpen] = useState(false);
   const { data: day } = useLive((a) => loadDay(a, date), DAY_TABLES, [date]);
   const { data: insights } = useLive((a) => a.coach.insights(a.coachCtx()), [...DAY_TABLES, 'reminders', 'progression_decisions', 'session_sets']);
@@ -72,6 +74,7 @@ export default function Today() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }} testID="today-screen">
+      {focused ? <StatusBar style="light" /> : null}
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xxl }}>
         <View style={{ backgroundColor: c.primary, paddingTop: insets.top + spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl + spacing.lg }}>
           <View style={{ maxWidth: 640, width: '100%', alignSelf: 'center', gap: spacing.sm }}>

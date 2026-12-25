@@ -96,10 +96,16 @@ export function ReminderSync() {
   }, [data, prefs.quietStart, prefs.quietEnd]);
   useEffect(() => {
     if (!native) return;
-    const sub = Notifications.addNotificationResponseReceivedListener((res) => {
+    const open = (res: Notifications.NotificationResponse) => {
+      // Cleared once handled, so reopening the app does not follow the same tap again.
+      Notifications.clearLastNotificationResponse();
       const url = res.notification.request.content.data?.url;
       if (typeof url === 'string' && url.startsWith('/')) router.push(url as never);
-    });
+    };
+    // A tap that launched the app happened before this listener existed.
+    const launchedBy = Notifications.getLastNotificationResponse();
+    if (launchedBy) open(launchedBy);
+    const sub = Notifications.addNotificationResponseReceivedListener(open);
     return () => sub.remove();
   }, [router]);
   return null;

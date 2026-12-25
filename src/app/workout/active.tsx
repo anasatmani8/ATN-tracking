@@ -64,7 +64,8 @@ export default function ActiveWorkout() {
   useEffect(() => {
     if (rest != null && rest <= 0 && s?.rest_started_at && restAlerted.current !== s.rest_started_at) {
       restAlerted.current = s.rest_started_at;
-      toast({ message: t('rest.over') });
+      // Only at the moment it ends, not again each time this screen is reopened.
+      if (rest > -3000) toast({ message: t('rest.over') });
     }
   }, [rest, s?.rest_started_at, toast]);
 
@@ -122,8 +123,19 @@ export default function ActiveWorkout() {
     router.replace('/');
   };
 
-  const doneSets = sx?.sets.filter((x) => x.completed_at != null).length ?? 0;
   const paused = s.paused_at != null;
+  // The rest timer freezes while paused, so its alert must not go off in the meantime.
+  const togglePause = async () => {
+    if (paused) {
+      await app.training.resume(s.id, nowMs());
+      if (app.prefs.restTimerAlerts && rest != null && rest > 0) void scheduleRestAlert(rest / 1000);
+    } else {
+      await app.training.pause(s.id, nowMs());
+      void cancelRestAlert();
+    }
+  };
+
+  const doneSets = sx?.sets.filter((x) => x.completed_at != null).length ?? 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }} testID="active-workout">
@@ -133,7 +145,7 @@ export default function ActiveWorkout() {
           <IconBtn icon="ellipsis-horizontal" label={t('active.more')} onPress={() => setMenuOpen(true)} filled testID="active-more" />
           <View style={{ flex: 1 }} />
           <Pressable testID="pause-toggle" accessibilityRole="button" accessibilityLabel={paused ? t('workout.resumeTimer') : t('workout.pause')} accessibilityValue={{ text: t('workout.elapsedA11y', { time: formatDuration(elapsed / 1000) }) }}
-            onPress={() => void (paused ? app.training.resume(s.id, nowMs()) : app.training.pause(s.id, nowMs()))}
+            onPress={() => void togglePause()}
             style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: TOUCH, paddingHorizontal: spacing.lg, borderRadius: radius.full, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1 })}>
             <Icon name={paused ? 'play' : 'pause'} size={18} />
             <View>
@@ -155,7 +167,7 @@ export default function ActiveWorkout() {
         ) : null}
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md, paddingBottom: 140, maxWidth: 640, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md, paddingBottom: 140, maxWidth: 640, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
         {paused ? <Banner tone="warning" icon="pause-circle-outline" text={t('workout.pausedBanner')} /> : null}
         {!sx ? (
           <Card>

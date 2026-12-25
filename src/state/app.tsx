@@ -11,7 +11,7 @@ import { Coach, type CoachCtx } from '@/data/coach';
 import { Nutrition } from '@/data/nutrition';
 import { DEFAULT_PREFS, loadPrefs, localeDefaults, savePrefs, seedPrefsLocal, type Prefs } from '@/data/prefs';
 import { Recovery } from '@/data/recovery';
-import { migrate } from '@/data/schema';
+import { LOCAL_USER_TABLES, migrate, SYNCED_TABLES } from '@/data/schema';
 import { setIdGenerator, Store } from '@/data/store';
 import { Training } from '@/data/training';
 import { deviceTimeZone, localDateOf, type LocalDate } from '@/domain/time';
@@ -75,6 +75,12 @@ export function useApp(): AppCtx {
   return v;
 }
 
+/** Units and week start from the device's region, for a guest database with no settings yet. */
+async function seedLocaleDefaults(store: Store): Promise<void> {
+  const loc = Localization.getLocales()[0];
+  await savePrefs(store, localeDefaults(loc?.regionCode ?? null, loc?.measurementSystem ? loc.measurementSystem === 'metric' : null));
+}
+
 async function openEnv(partition: string): Promise<Env> {
   const db = await openExpoDb(dbName(partition));
   const from = await migrate(db);
@@ -95,8 +101,7 @@ async function openEnv(partition: string): Promise<Env> {
     }
   }
   if (from === 0 && partition === 'guest') {
-    const loc = Localization.getLocales()[0];
-    await savePrefs(store, localeDefaults(loc?.regionCode ?? null, loc?.measurementSystem ? loc.measurementSystem === 'metric' : null));
+    await seedLocaleDefaults(store);
   }
   return {
     partition, db, store, training, nutrition, recovery, coach: new Coach(store, training, nutrition, recovery),
@@ -163,7 +168,9 @@ export function AppProvider({ children, fallback }: { children: React.ReactNode;
     setLocale(Localization.getLocales()[0]?.languageTag);
     if (!cloudEnabled) return;
     const { data } = supabase().auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ? { id: session.user.id, email: session.user.email ?? null } : null);
+      const u = session?.user;
+      // Token refreshes report the same user again; keep the object so they do not reopen the database or end a demo.
+      setUser((cur) => (!u ? null : cur?.id === u.id && cur.email === (u.email ?? null) ? cur : { id: u.id, email: u.email ?? null }));
       setAuthReady(true);
     });
     return () => data.subscription.unsubscribe();
@@ -251,8 +258,9 @@ export function AppProvider({ children, fallback }: { children: React.ReactNode;
       },
       eraseLocal: async () => {
         await wipeData(env.db);
-        env.store.touch('prefs', 'sessions', 'session_sets', 'session_exercises', 'programs', 'scheduled_workouts', 'food_logs', 'planned_meals', 'water_logs', 'sleep_logs', 'measurements', 'checkins', 'reminders', 'foods', 'recipes', 'saved_meals', 'outbox');
+        env.store.touch(...SYNCED_TABLES, ...LOCAL_USER_TABLES, 'outbox');
         await env.store.tx(async () => undefined);
+        if (env.partition === 'guest') await seedLocaleDefaults(env.store);
         setPrefsState(await loadPrefs(env.store));
       },
       cloud: {
@@ -281,6 +289,7 @@ export function AppProvider({ children, fallback }: { children: React.ReactNode;
               await attachGuestData(g, env.store);
               // Clear the guest copy so it cannot be merged twice.
               await wipeData(g);
+              await seedLocaleDefaults(new Store(g, false));
             } finally {
               await g.close();
             }
