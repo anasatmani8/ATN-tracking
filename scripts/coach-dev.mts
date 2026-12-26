@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCoachHandler, hashUserId } from '../supabase/functions/_shared/coach/handler.ts';
-import { providerFromEnv } from '../supabase/functions/_shared/coach/providers/from-env.ts';
+import { KI_CONNECT_URL, providerFromEnv } from '../supabase/functions/_shared/coach/providers/from-env.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = join(root, '.env.coach.local');
@@ -25,6 +25,18 @@ const timeoutMs = Number(env('COACH_TIMEOUT_MS')) || 60_000;
 const provider = providerFromEnv(env, timeoutMs)
   ?? fail('The coach has no AI key yet. Copy .env.coach.example to .env.coach.local and fill in KI_API_KEY (and KI_MODEL).');
 
+/** Universities change the KI:connect models from time to time; show what this key may use. */
+async function availableModels(): Promise<string> {
+  if (provider.id !== 'kiconnect') return '';
+  try {
+    const res = await fetch(`${env('KI_BASE_URL') || KI_CONNECT_URL}/models`, { headers: { Authorization: `Bearer ${env('KI_API_KEY')}` }, signal: AbortSignal.timeout(10_000) });
+    const ids = ((await res.json()) as { data?: { id: string }[] }).data?.map((m) => m.id) ?? [];
+    return ids.length ? `\nModels you can set as KI_MODEL: ${ids.join(', ')}` : '';
+  } catch {
+    return '';
+  }
+}
+
 if (args.includes('--check')) {
   try {
     const r = await provider.turn({ history: [], input: { type: 'user', text: 'Look up my profile, then greet me in one short sentence.', context: '' }, appNote: null, userHash: 'check' });
@@ -32,9 +44,9 @@ if (args.includes('--check')) {
     process.exit(0);
   } catch (e) {
     const code = (e as { code?: string }).code ?? 'unknown';
-    const detail = code === 'not_configured' ? `\n${(e as Error).message}` : '';
+    const detail = code === 'not_configured' ? `\n${(e as Error).message}${await availableModels()}` : '';
     const hint: Record<string, string> = {
-      not_configured: 'The key was rejected. Check KI_API_KEY.', rate_limited: 'The service is busy or your quota is used up. Try again later.',
+      not_configured: 'The service rejected the key or the model.', rate_limited: 'The service is busy or your quota is used up. Try again later.',
       timeout: 'No answer in time. Try again.', invalid_request: 'The service refused the request. Check KI_MODEL.',
     };
     fail(`${provider.id} / ${provider.model}: ${hint[code] ?? 'The service could not be reached. Check KI_BASE_URL, KI_MODEL and your connection (some services need the university network or VPN).'}${detail}`);

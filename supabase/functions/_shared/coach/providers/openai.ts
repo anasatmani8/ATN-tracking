@@ -95,6 +95,8 @@ function mapOpenAIError(e: unknown): ProviderError {
   }
   if (e instanceof OpenAI.APIConnectionTimeoutError) return new ProviderError('timeout', 'provider timeout');
   if (e instanceof OpenAI.AuthenticationError || e instanceof OpenAI.PermissionDeniedError) return new ProviderError('not_configured', `provider credentials rejected: ${e.message}`);
+  // A retired or mistyped model is a setup problem, not an outage.
+  if (e instanceof OpenAI.NotFoundError) return new ProviderError('not_configured', `model not available: ${e.message}`);
   if (e instanceof OpenAI.BadRequestError) return new ProviderError('invalid_request', 'provider rejected the conversation');
   if (e instanceof OpenAI.APIError) return new ProviderError('provider_error', `provider error ${e.status ?? ''}`.trim());
   return new ProviderError('provider_error', 'provider unavailable');

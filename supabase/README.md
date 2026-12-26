@@ -32,7 +32,7 @@ The app is fully usable without this. Configure it only to enable accounts, back
    ```bash
    supabase secrets set COACH_PROVIDER=anthropic ANTHROPIC_API_KEY=<key> COACH_HASH_SALT=<random string>
    # or: COACH_PROVIDER=openai OPENAI_API_KEY=<key> COACH_MODEL=<model id>
-   # or: COACH_PROVIDER=kiconnect KI_API_KEY=<key> KI_MODEL=gpt-5.2
+   # or: COACH_PROVIDER=kiconnect KI_API_KEY=<key> KI_MODEL=gpt-5.5
    supabase functions deploy coach
    ```
    Limits and other options are listed in `docs/ai-coach.md`. Without `COACH_PROVIDER` the function answers `not_configured` and the app shows that chat is unavailable; insights still work.

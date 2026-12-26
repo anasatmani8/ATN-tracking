@@ -67,7 +67,7 @@ Simulator-only/web-only evidence is labelled as such in `docs/release-checklist.
 
 ## Known gaps
 
-- KI:connect: reached from the test environment, but the key was "temporarily disabled" by the service, so no real reply has been seen yet. Everything up to that point is tested against a stand-in with the same protocol.
+- KI:connect: a real chat with `gpt-5.5` was run in the web app on 2026-12-26 (diet plan proposed and applied, follow-up question answered). `gpt-5.2` is no longer offered there. Not yet tried on a phone.
 
 - AI coach: never called a real Anthropic/OpenAI model from this container (no keys, no Supabase project). First live check: deploy `coach`, sign in on a preview build, ask about water and a plan change, confirm a proposal appears and Apply/Undo work. Strings for the coach are English only.
 

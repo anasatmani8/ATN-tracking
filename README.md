@@ -61,7 +61,7 @@ To try the app on your own iPhone with no build and no App Store, use Expo Go: s
 The coach can answer questions, suggest training changes and build diet plans. For testing, it runs on your laptop and needs no account.
 
 1. Once: copy `.env.coach.example` to `.env.coach.local` and paste your key after `KI_API_KEY=`. Git ignores that copy; never put the key in any other file.
-2. Check the key: `npm run coach:check`. If it says the key is disabled, sign in at https://chat.kiconnect.nrw to reactivate it.
+2. Check the key: `npm run coach:check`. If it says the key is disabled, sign in at https://chat.kiconnect.nrw to reactivate it. If the model is not available, it lists the ones you can put after `KI_MODEL=`.
 3. Start with `npm run phone:coach` instead of `npm run phone`, and scan the QR code. On Windows, allow Node.js on private networks if asked.
 4. In the app: Today → Coach → agree → tap **Make me a diet plan** or type a question. Nothing changes until you tap **Apply**.
 
