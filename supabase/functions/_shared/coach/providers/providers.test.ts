@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { SYSTEM_PROMPT, TOOLS } from '../contract.ts';
 import { createAnthropicProvider, DEFAULT_ANTHROPIC_MODEL } from './anthropic.ts';
+import { providerFromEnv } from './from-env.ts';
 import { createOpenAIProvider } from './openai.ts';
 import { ProviderError, strictCompatible } from './types.ts';
 
@@ -84,4 +85,22 @@ describe('OpenAI adapter', () => {
 test('strictCompatible removes only unsupported keywords, recursively', () => {
   const s = strictCompatible({ type: 'object', properties: { a: { type: 'integer', minimum: 1, maximum: 3, description: 'x' }, b: { type: 'array', items: { type: 'string', pattern: 'x', enum: ['x'] }, minItems: 1 } }, required: ['a', 'b'], additionalProperties: false });
   expect(s).toEqual({ type: 'object', properties: { a: { type: 'integer', description: 'x' }, b: { type: 'array', items: { type: 'string', enum: ['x'] } } }, required: ['a', 'b'], additionalProperties: false });
+});
+
+test('KI:connect speaks the OpenAI protocol under its own id, without OpenAI-only parameters', async () => {
+  const calls: Record<string, unknown>[] = [];
+  const client = { chat: { completions: { create: async (p: Record<string, unknown>) => { calls.push(p); return { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hi' } }] }; } } } } as unknown as OpenAI;
+  const p = createOpenAIProvider({ client, id: 'kiconnect', model: 'gpt-5.2' });
+  expect(await p.turn({ history: [], input: userInput, appNote: null, userHash: 'h' })).toMatchObject({ text: 'Hi', stop: 'done' });
+  expect(p.id).toBe('kiconnect');
+  expect(calls[0]).not.toHaveProperty('safety_identifier');
+});
+
+test('the provider comes from server settings, and is off when something is missing', () => {
+  const from = (e: Record<string, string>) => providerFromEnv((k) => e[k] ?? '', 1000);
+  expect(from({ KI_API_KEY: 'k', KI_MODEL: 'gpt-5.2' })).toMatchObject({ id: 'kiconnect', model: 'gpt-5.2' });
+  expect(from({ COACH_PROVIDER: 'openai', OPENAI_API_KEY: 'k', OPENAI_MODEL: 'm' })).toMatchObject({ id: 'openai' });
+  expect(from({ COACH_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'k', KI_API_KEY: 'k' })).toMatchObject({ id: 'anthropic' });
+  expect(from({ KI_API_KEY: 'k' })).toBeNull();
+  expect(from({})).toBeNull();
 });

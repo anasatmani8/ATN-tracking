@@ -144,3 +144,30 @@ test('chat: a connection lost between lookups does not break the conversation', 
   await expect(page.getByTestId('bubble-coach').last()).toContainText('You have not logged water');
   await expect(page.getByTestId('bubble-user')).toHaveCount(1);
 });
+
+test('chat: a diet plan starts from one tap and lands in the meal plan after Apply', async ({ page }) => {
+  await mockBackend(page, (req) => {
+    if (req.input.type === 'user') return { toolCalls: [{ id: 'f', name: 'search_foods', input: { queries: ['oats', 'salmon'] } }] };
+    const r = req.input.results![0];
+    if (r.name === 'search_foods') {
+      const foods = (r.content as { results: { foods: { id: string }[] }[] }).results.map((x) => x.foods[0].id);
+      const d = new Date(Date.now() + 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+      return { toolCalls: [{ id: 'p', name: 'propose_meal_plan', input: { dates: [d], items: [{ meal: 'Breakfast', food_id: foods[0], qty: 80, unit: 'g' }, { meal: 'Dinner', food_id: foods[1], qty: 180, unit: 'g' }], reason: 'Simple and high in protein.' } }] };
+    }
+    return { text: 'Here is a plan for tomorrow.' };
+  });
+  await signedIn(page);
+  await id(page, 'coach-consent-agree').click();
+  if (process.env.SHOTS) { await id(page, 'coach-ask-diet').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/starters.png` }); }
+  await id(page, 'coach-ask-diet').click();
+  await expect(page.getByTestId('bubble-coach').last()).toContainText('plan for tomorrow');
+  const card = page.getByTestId('chat-proposal-propose_meal_plan');
+  await expect(card).toContainText('80 g');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/mealplan.png` });
+  await id(page, 'chat-proposal-propose_meal_plan-apply').click();
+  await expect(card).toContainText('Applied');
+  await page.getByTestId('back').filter({ visible: true }).click();
+  await id(page, 'tab-nutrition').click();
+  await page.getByText('Meal plan', { exact: true }).filter({ visible: true }).first().click();
+  await expect(id(page, 'nutrition-screen').getByText(/Salmon/).first()).toBeVisible();
+});

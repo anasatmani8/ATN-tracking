@@ -1,14 +1,11 @@
 // Supabase Edge Function: the AI coach. Deploy with `supabase functions deploy coach`.
-// Secrets (supabase secrets set ...): COACH_PROVIDER, ANTHROPIC_API_KEY or OPENAI_API_KEY, COACH_HASH_SALT;
+// Secrets (supabase secrets set ...): COACH_PROVIDER (anthropic | openai | kiconnect), COACH_HASH_SALT, and
+// ANTHROPIC_API_KEY, or OPENAI_API_KEY + OPENAI_MODEL, or KI_API_KEY + KI_MODEL (+ KI_BASE_URL);
 // optional: COACH_MODEL, COACH_EFFORT, COACH_PER_MINUTE, COACH_PER_DAY, COACH_TOKENS_PER_DAY, COACH_TIMEOUT_MS.
 // API keys exist only here; the app never receives them.
-import Anthropic from '@anthropic-ai/sdk';
-import OpenAI from 'openai';
 import { createClient } from '@supabase/supabase-js';
 import { createCoachHandler, hashUserId } from '../_shared/coach/handler.ts';
-import { createAnthropicProvider } from '../_shared/coach/providers/anthropic.ts';
-import { createOpenAIProvider } from '../_shared/coach/providers/openai.ts';
-import type { CoachProvider } from '../_shared/coach/providers/types.ts';
+import { providerFromEnv } from '../_shared/coach/providers/from-env.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const int = (k: string, d: number) => (Number.isFinite(Number(env(k))) && env(k) !== '' ? Number(env(k)) : d);
@@ -17,26 +14,7 @@ const timeoutMs = int('COACH_TIMEOUT_MS', 55_000);
 const limits = { perMinute: int('COACH_PER_MINUTE', 6), perDay: int('COACH_PER_DAY', 100) };
 const tokensPerDay = int('COACH_TOKENS_PER_DAY', 2_000_000);
 
-function makeProvider(): CoachProvider | null {
-  const which = env('COACH_PROVIDER') || 'anthropic';
-  if (which === 'anthropic' && env('ANTHROPIC_API_KEY')) {
-    const effort = env('COACH_EFFORT') as 'low' | 'medium' | 'high' | '';
-    return createAnthropicProvider({
-      client: new Anthropic({ apiKey: env('ANTHROPIC_API_KEY'), timeout: timeoutMs, maxRetries: 1 }),
-      model: env('COACH_MODEL') || undefined,
-      effort: effort || undefined,
-    });
-  }
-  if (which === 'openai' && env('OPENAI_API_KEY') && (env('COACH_MODEL') || env('OPENAI_MODEL'))) {
-    return createOpenAIProvider({
-      client: new OpenAI({ apiKey: env('OPENAI_API_KEY'), timeout: timeoutMs, maxRetries: 1 }),
-      model: env('COACH_MODEL') || env('OPENAI_MODEL'),
-    });
-  }
-  return null;
-}
-
-const provider = makeProvider();
+const provider = providerFromEnv(env, timeoutMs);
 const salt = env('COACH_HASH_SALT') || env('SUPABASE_URL');
 
 /** A Supabase client acting as the caller, so RLS and auth.uid() apply. */

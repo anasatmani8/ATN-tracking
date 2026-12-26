@@ -10,7 +10,7 @@ The app is fully usable without this. Configure it only to enable accounts, back
   - `sync_push(ops jsonb)` — idempotent by `op_id`, revision-checked, deletes win, `session_complete` applies a finished workout atomically
   - `sync_pull(since bigint, lim int)` — changes after a cursor
   - `delete_my_data()` — requires a sign-in within the last 10 minutes; erases the user's rows and records the erasure so stale devices cannot upload again
-- `functions/coach` (optional AI coach): verifies the user's token, checks limits with `coach_consume()`, screens the message for safety topics and calls Anthropic or OpenAI with the key held in function secrets. It stores no message content; `coach_usage` / `coach_minute` hold only counts. Details: `docs/ai-coach.md`.
+- `functions/coach` (optional AI coach): verifies the user's token, checks limits with `coach_consume()`, screens the message for safety topics and calls Anthropic, OpenAI or KI:connect with the key held in function secrets. It stores no message content; `coach_usage` / `coach_minute` hold only counts. Details: `docs/ai-coach.md`.
 - `functions/delete-account`: Edge Function that calls `delete_my_data()` as the user, then deletes the auth user with the service role key, which exists only in the function environment.
 
 ## Set up a project
@@ -32,6 +32,7 @@ The app is fully usable without this. Configure it only to enable accounts, back
    ```bash
    supabase secrets set COACH_PROVIDER=anthropic ANTHROPIC_API_KEY=<key> COACH_HASH_SALT=<random string>
    # or: COACH_PROVIDER=openai OPENAI_API_KEY=<key> COACH_MODEL=<model id>
+   # or: COACH_PROVIDER=kiconnect KI_API_KEY=<key> KI_MODEL=gpt-5.2
    supabase functions deploy coach
    ```
    Limits and other options are listed in `docs/ai-coach.md`. Without `COACH_PROVIDER` the function answers `not_configured` and the app shows that chat is unavailable; insights still work.

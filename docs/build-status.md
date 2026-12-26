@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 2026-12-25. Branch: `claude/friendly-hawking-wgaa6c`.
+Last updated: 2026-12-26. Branch: `claude/friendly-hawking-wgaa6c`.
 
 **Stage reached: running development app (web build, verified by automated tests). Not a release candidate.** No native iOS or Android binary has been built or installed; no store listing exists.
 
@@ -30,10 +30,10 @@ Last updated: 2026-12-25. Branch: `claude/friendly-hawking-wgaa6c`.
 | --- | --- | --- |
 | Typecheck | `npm run typecheck` | Pass, 0 errors |
 | Lint | `npm run lint` | Pass, 0 problems |
-| Unit + repository tests | `npm test` | 92 tests pass (incl. backup restore, coach contract, providers, handler, engine, tools/apply/undo) |
+| Unit + repository tests | `npm test` | 97 tests pass (incl. backup restore, coach contract, providers, handler, engine, tools/apply/undo) |
 | Server RLS / authorization / sync | `npm run test:server` (Postgres 16, Supabase auth stub + real migration) | 12 tests pass (incl. coach rate limits) |
 | Web build | `npm run export:web` | Builds; single bundle, works offline after load |
-| Web e2e acceptance | `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e` | 14 tests pass (375×667, en-GB, Europe/Paris), incl. backup export → erase → restore, midnight rollover, coach insights (guest build) and coach chat (cloud build, mocked auth/sync/coach endpoints) |
+| Web e2e acceptance | `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e` | 15 tests pass (375×667, en-GB, Europe/Paris), incl. backup export → erase → restore, midnight rollover, coach insights (guest build) and coach chat (cloud build, mocked auth/sync/coach endpoints) |
 | Native config | `npx expo prebuild --platform android|ios --no-install` | Generates cleanly; manifest has only CAMERA and POST_NOTIFICATIONS, removes RECORD_AUDIO/AD_ID/exact alarm, `allowBackup=false`; Info.plist has camera string only |
 | Android target | `react-native/gradle/libs.versions.toml` | targetSdk 36, compileSdk 37, minSdk 24 |
 
@@ -66,6 +66,8 @@ Simulator-only/web-only evidence is labelled as such in `docs/release-checklist.
 - Erasing data did not refresh coach lists and lost the region's default units.
 
 ## Known gaps
+
+- KI:connect: reached from the test environment, but the key was "temporarily disabled" by the service, so no real reply has been seen yet. Everything up to that point is tested against a stand-in with the same protocol.
 
 - AI coach: never called a real Anthropic/OpenAI model from this container (no keys, no Supabase project). First live check: deploy `coach`, sign in on a preview build, ask about water and a plan change, confirm a proposal appears and Apply/Undo work. Strings for the coach are English only.
 

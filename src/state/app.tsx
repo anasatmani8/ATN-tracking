@@ -17,7 +17,7 @@ import { Training } from '@/data/training';
 import { deviceTimeZone, localDateOf, type LocalDate } from '@/domain/time';
 import { setLocale } from '@/i18n';
 import { attachGuestData, wipeData } from '@/sync/attach';
-import { coachTransport, cloudEnabled, supabase, supabaseTransport } from '@/sync/cloud';
+import { coachTransport, cloudEnabled, localCoachTransport, supabase, supabaseTransport } from '@/sync/cloud';
 import type { CoachTransport } from '@/coach/transport';
 import { SyncEngine, type SyncReport, type SyncStatus } from '@/sync/engine';
 
@@ -312,7 +312,7 @@ export function AppProvider({ children, fallback }: { children: React.ReactNode;
       },
       sync: { status: env.engine ? status : null, lastReport, run: runSync },
       coachCtx: () => ({ today: localDateOf(Date.now(), deviceTimeZone()), tz: deviceTimeZone(), now: Date.now() }),
-      coachTransport: cloudEnabled && user && !isDemo(env.partition) ? coachTransport : null,
+      coachTransport: isDemo(env.partition) ? null : (localCoachTransport ?? (cloudEnabled && user ? coachTransport : null)),
     };
   }, [env, prefs, tz, today, user, guestRows, status, lastReport, runSync, switchTo]);
 

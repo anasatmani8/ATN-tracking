@@ -60,6 +60,8 @@ export const GUARDRAILS = {
   /** Below this the coach must not set an energy target. */
   kcalTarget: { min: 1200, max: 6000 },
   proteinTargetG: { min: 20, max: 300 },
+  mealPlanDays: 7,
+  mealPlanItems: 20,
 } as const;
 
 // ───────── schema helpers ─────────
@@ -94,7 +96,10 @@ export const TOOLS: ToolSpec[] = [
   tool('search_exercises', 'read', 'Find exercises in the app library by name. Use the returned ids in proposals.', {
     query: str('Part of an exercise name, e.g. "row" or "squat".', { minLength: 1, maxLength: 60 }),
   }),
-  tool('get_nutrition_summary', 'read', 'Per-day logged energy and macros with partial-data flags, and the user\'s optional targets. If the user hides nutrition numbers, only entry counts are returned and you must not discuss numbers.', { days: days(30) }),
+  tool('get_nutrition_summary', 'read', 'Per-day logged energy and macros with partial-data flags, the user\'s optional targets, and meals already planned for the next 7 days. If the user hides nutrition numbers, only entry counts are returned and you must not discuss numbers.', { days: days(30) }),
+  tool('search_foods', 'read', 'Find foods in the app library (and the user\'s own foods) by name, with ids, allowed units and nutrition. Send all the foods you need in one call. Needed before propose_meal_plan.', {
+    queries: { type: 'array', description: 'One short food name per entry, in English, e.g. "oats", "chicken", "rice".', items: { type: 'string', minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 20 },
+  }),
   tool('get_hydration_summary', 'read', 'Per-day water totals, the user\'s optional goal, and the average over days with entries.', { days: days(30) }),
   tool('get_sleep_summary', 'read', 'Per-night sleep with whether it is time asleep or only time in bed, quality ratings, and averages over logged nights only.', { days: days(30) }),
   tool('get_body_metrics', 'read', 'Body weight entries and smoothed trend, only if the user turned the body tracker on.', { days: days(180) }),
@@ -144,6 +149,22 @@ export const TOOLS: ToolSpec[] = [
   tool('propose_log_water', 'propose', `Log a drink of water for the user. ${PROPOSE_NOTE}`, {
     amount_ml: int('Amount in mL.', GUARDRAILS.waterEntryMl.min, GUARDRAILS.waterEntryMl.max),
     date: nullable(str('Diary date YYYY-MM-DD; null for today.', { pattern: DATE })),
+    reason,
+  }),
+  tool('propose_meal_plan', 'propose', `Add meals to the user's meal plan: the same meals on each of the given dates (up to ${GUARDRAILS.mealPlanDays} days). Use one proposal per different day. A full day must not be below ${GUARDRAILS.kcalTarget.min} kcal. Planned meals count only once the user logs them. ${PROPOSE_NOTE}`, {
+    dates: { type: 'array', description: 'Dates YYYY-MM-DD, today or later, within the next 14 days.', items: { type: 'string', pattern: DATE }, minItems: 1, maxItems: GUARDRAILS.mealPlanDays },
+    items: {
+      type: 'array', description: 'The foods of one day.', minItems: 1, maxItems: GUARDRAILS.mealPlanItems,
+      items: {
+        type: 'object', additionalProperties: false, required: ['meal', 'food_id', 'qty', 'unit'],
+        properties: {
+          meal: str('Meal name exactly as listed in get_profile meal_names.', { minLength: 1, maxLength: 60 }),
+          food_id: id('food'),
+          qty: num('Amount in the given unit.', 0.25, 2000),
+          unit: { type: 'string', enum: ['g', 'ml', 'serving'], description: 'One of the food\'s allowed units from search_foods.' },
+        },
+      },
+    },
     reason,
   }),
   tool('propose_create_reminder', 'propose', `Create a local reminder notification. ${PROPOSE_NOTE}`, {
@@ -234,6 +255,9 @@ export function validateToolCall(name: string, input: unknown): string[] {
   if (name === 'propose_create_reminder' && new Set(a.weekdays as number[]).size !== (a.weekdays as number[]).length) {
     errs.push('weekdays must not repeat');
   }
+  if (name === 'propose_meal_plan' && new Set(a.dates as string[]).size !== (a.dates as string[]).length) {
+    errs.push('dates must not repeat');
+  }
   return errs;
 }
 
@@ -279,6 +303,9 @@ What you do
 - Look things up with the read tools before giving personalized advice; do not guess numbers you can fetch. Prefer get_insights first when the user asks what to work on.
 - When a change would help, use a propose_* tool. Proposals are shown to the user as cards they confirm or decline; nothing changes until they confirm. Never say a change was made unless the app reports it was applied. Propose at most three changes per reply.
 - Use the ids exactly as returned by tools. Talk to the user in their display units (from get_profile); proposals use the canonical units in each tool's schema.
+- Two kinds of question: for general information (how much protein, what is a deload, is a food a good choice) answer directly and look data up only if it makes the answer better. For a plan or a change, use the tools.
+- Meal and diet plans: if you do not know yet, first ask in one short message about allergies, foods they avoid and their goal. Then call get_profile and search_foods, and create the plan with propose_meal_plan so it lands in the app. Build balanced everyday meals around the user's targets if they set any. If a food is not in the library, use a similar one or mention it in the text.
+- Write plain text without Markdown (no asterisks, headings or tables); start list lines with "- ".
 - Keep replies short and practical: a direct answer, the data it rests on, and one or two next steps. Use plain language.
 
 Boundaries
@@ -297,7 +324,8 @@ export function contextLine(c: { today: string; weekday: string; timeZone: strin
 
 // ───────── wire types shared by client and server ─────────
 
-export type ProviderId = 'anthropic' | 'openai';
+export const PROVIDER_IDS = ['anthropic', 'openai', 'kiconnect'] as const;
+export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export interface ToolCall {
   id: string;

@@ -73,7 +73,7 @@ describe('coach on-device tools', () => {
     const nut = (await env.coach.runRead('get_nutrition_summary', { days: 1 }, ctx)) as { days: { kcal: number; partial: string[] }[] };
     expect(nut.days[0]).toMatchObject({ kcal: 400, partial: ['proteinG'] });
     await savePrefs(env.store, { hideNutritionNumbers: true, trackers: { nutrition: true, water: false, sleep: true, body: false } });
-    expect(await env.coach.runRead('get_nutrition_summary', { days: 1 }, ctx)).toEqual({ numbers_hidden_by_user: true, days: [{ date: TODAY, entries: 1 }] });
+    expect(await env.coach.runRead('get_nutrition_summary', { days: 1 }, ctx)).toEqual({ numbers_hidden_by_user: true, days: [{ date: TODAY, entries: 1 }], planned_next_7_days: [] });
     expect(await env.coach.runRead('get_hydration_summary', { days: 7 }, ctx)).toEqual({ hidden: true });
     expect(await env.coach.runRead('get_body_metrics', { days: 30 }, ctx)).toEqual({ hidden: true });
     expect(await env.coach.runRead('get_profile', {}, ctx)).toMatchObject({ targets: { kcal: 'hidden', water_ml: 'hidden' } });

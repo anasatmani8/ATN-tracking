@@ -9,11 +9,15 @@ const TOOL_DEFS: OpenAI.Chat.Completions.ChatCompletionTool[] = TOOLS.map((t) =>
   function: { name: t.name, description: t.description, parameters: t.input_schema as unknown as Record<string, unknown> },
 }));
 
-/** OpenAI Chat Completions with function tools. The model must be named explicitly (OPENAI_MODEL / COACH_MODEL). */
-export function createOpenAIProvider(opts: { client: OpenAI; model: string; maxTokens?: number }): CoachProvider {
-  if (!opts.model) throw new ProviderError('not_configured', 'OPENAI_MODEL is not set');
+/**
+ * OpenAI Chat Completions with function tools. The model must be named explicitly (OPENAI_MODEL / COACH_MODEL).
+ * Services that speak the same protocol (KI:connect) use it with their own `id`; they get no OpenAI-only parameters.
+ */
+export function createOpenAIProvider(opts: { client: OpenAI; model: string; id?: 'openai' | 'kiconnect'; maxTokens?: number }): CoachProvider {
+  if (!opts.model) throw new ProviderError('not_configured', 'the model is not set');
+  const providerId = opts.id ?? 'openai';
   return {
-    id: 'openai',
+    id: providerId,
     model: opts.model,
 
     checkHistory(history) {
@@ -51,8 +55,9 @@ export function createOpenAIProvider(opts: { client: OpenAI; model: string; maxT
           messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...(t.history as Msg[]), ...newMsgs],
           tools: TOOL_DEFS,
           tool_choice: 'auto',
-          max_completion_tokens: opts.maxTokens ?? 4096,
-          safety_identifier: t.userHash,
+          // Includes hidden reasoning, so a week's meal plan needs room.
+          max_completion_tokens: opts.maxTokens ?? 8192,
+          ...(providerId === 'openai' ? { safety_identifier: t.userHash } : {}),
         });
       } catch (e) {
         throw mapOpenAIError(e);
@@ -89,7 +94,7 @@ function mapOpenAIError(e: unknown): ProviderError {
     return new ProviderError('rate_limited', 'provider rate limit', Number.isFinite(after) ? after : 30);
   }
   if (e instanceof OpenAI.APIConnectionTimeoutError) return new ProviderError('timeout', 'provider timeout');
-  if (e instanceof OpenAI.AuthenticationError || e instanceof OpenAI.PermissionDeniedError) return new ProviderError('not_configured', 'provider credentials rejected');
+  if (e instanceof OpenAI.AuthenticationError || e instanceof OpenAI.PermissionDeniedError) return new ProviderError('not_configured', `provider credentials rejected: ${e.message}`);
   if (e instanceof OpenAI.BadRequestError) return new ProviderError('invalid_request', 'provider rejected the conversation');
   if (e instanceof OpenAI.APIError) return new ProviderError('provider_error', `provider error ${e.status ?? ''}`.trim());
   return new ProviderError('provider_error', 'provider unavailable');

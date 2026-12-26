@@ -20,6 +20,7 @@ export function useCoachFormat() {
         case 'kcal': return `${fmt.num(Number(v))} kcal`;
         case 'g': return `${fmt.num(Number(v))} g`;
         case 'date': return formatDate(String(v));
+        case 'dates': return String(v).split(',').map((d) => formatDate(d)).join(', ');
         case 'text': return t(`coach.value.${v}` as StringKey) === `coach.value.${v}` ? String(v) : t(`coach.value.${v}` as StringKey);
         default: return String(v);
       }

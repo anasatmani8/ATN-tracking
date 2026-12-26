@@ -64,6 +64,8 @@
     "phone": "expo start --go --lan",
     "phone:tunnel": "expo start --go --tunnel",
     "phone:fresh": "expo start --go --lan --clear",
+    "phone:coach": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/coach-dev.mts",
+    "coach:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/coach-dev.mts --check",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",

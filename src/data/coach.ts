@@ -1,6 +1,6 @@
 import { GUARDRAILS, TOOL_BY_NAME, validateToolCall, type ToolCall } from '@/coach/contract';
 import { computeInsights, type Insight } from '@/domain/coach-insights';
-import { allowedUnits, sumNutrients, type NutrientSnapshot } from '@/domain/nutrition';
+import { allowedUnits, scaleNutrients, sumNutrients, type NutrientSnapshot } from '@/domain/nutrition';
 import { averageOverLoggedDays, sleepDuration, sleepMinutesByWakeDate, sumByDay } from '@/domain/recovery';
 import { adherence, smoothedTrend } from '@/domain/review';
 import { addDays, dateRange, isValidDate, localTimeOf, weekStartOf, type LocalDate } from '@/domain/time';
@@ -27,7 +27,7 @@ export interface CoachCtx {
 }
 
 export type ActionStatus = 'proposed' | 'applied' | 'declined' | 'failed' | 'undone';
-export type ValueUnit = 'kg' | 'ml' | 'min' | 'sec' | 'kcal' | 'g' | 'date' | 'time' | 'count' | 'text' | 'weekdays';
+export type ValueUnit = 'kg' | 'ml' | 'min' | 'sec' | 'kcal' | 'g' | 'date' | 'time' | 'count' | 'text' | 'weekdays' | 'dates';
 
 export interface Change {
   /** i18n key suffix for the field label, e.g. "sets". */
@@ -187,6 +187,7 @@ export class Coach {
       case 'get_exercise_history': return this.exerciseHistory(a.exercise_id as string, from(a.days), prefs);
       case 'search_exercises': return this.searchExercises(a.query as string);
       case 'get_nutrition_summary': return this.nutritionSummary(from(a.days), ctx, prefs);
+      case 'search_foods': return this.searchFoods(a.queries as string[], prefs);
       case 'get_hydration_summary': return this.hydrationSummary(from(a.days), ctx, prefs, Number(a.days));
       case 'get_sleep_summary': return this.sleepSummary(from(a.days), ctx, prefs, Number(a.days));
       case 'get_body_metrics': return this.bodyMetrics(from(a.days), ctx, prefs);
@@ -202,7 +203,7 @@ export class Coach {
       goal: p.goal, experience: p.experience, training_days_per_week: p.trainingDays, equipment: p.equipment,
       display_units: { weight: p.weightUnit, liquids: p.volumeUnit === 'ml' ? 'mL' : 'fl oz', distance: p.distanceUnit, body_measurements: p.lengthUnit },
       week_starts_on: p.startOfWeek, smallest_load_step_kg: p.incrementKg,
-      trackers_on: p.trackers,
+      trackers_on: p.trackers, meal_names: p.mealSlots,
       nutrition_numbers_hidden_by_user: hidden,
       targets: {
         water_ml: p.trackers.water ? p.targets.waterMl : 'hidden', sleep_min: p.trackers.sleep ? p.targets.sleepMin : 'hidden',
@@ -271,9 +272,23 @@ export class Coach {
     return { exercises: list.map((e) => ({ id: e.id, name: e.name, equipment: e.equipment, input: e.inputType })) };
   }
 
+  private async searchFoods(queries: string[], p: Prefs) {
+    if (!p.trackers.nutrition) return { hidden: true };
+    const r1 = (v: number | null) => (v == null ? null : round(v));
+    const results = [];
+    for (const q of queries) {
+      results.push({ query: q, foods: (await this.nutrition.searchFoods(q, 5)).map((f) => ({
+        id: f.id, name: f.name, units: allowedUnits(f.snapshot), serving: f.snapshot.servingLabel, serving_g: f.snapshot.servingG,
+        ...(p.hideNutritionNumbers ? {} : { basis: f.snapshot.basis, kcal: r1(f.snapshot.kcal), protein_g: r1(f.snapshot.proteinG), carbs_g: r1(f.snapshot.carbsG), fat_g: r1(f.snapshot.fatG) }),
+      })) });
+    }
+    return { results };
+  }
+
   private async nutritionSummary(from: LocalDate, ctx: CoachCtx, p: Prefs) {
     if (!p.trackers.nutrition) return { hidden: true };
     const logs = await this.nutrition.listLogs(from, ctx.today);
+    const planned = (await this.nutrition.listPlanned(ctx.today, addDays(ctx.today, 6))).map((m) => ({ date: m.local_date, meal: m.meal_slot, food: m.name, status: m.status }));
     const days = dateRange(from, ctx.today).map((d) => {
       const items = logs.filter((l) => l.local_date === d);
       if (p.hideNutritionNumbers) return { date: d, entries: items.length };
@@ -281,8 +296,8 @@ export class Coach {
       return { date: d, entries: items.length, kcal: Math.round(t.kcal), protein_g: round(t.proteinG), carbs_g: round(t.carbsG), fat_g: round(t.fatG), partial: Object.entries(t.partial).filter(([, v]) => v).map(([k]) => k) };
     });
     return p.hideNutritionNumbers
-      ? { numbers_hidden_by_user: true, days }
-      : { days, targets: { kcal: p.targets.kcal, protein_g: p.targets.proteinG, carbs_g: p.targets.carbsG, fat_g: p.targets.fatG }, note: 'Days with 0 entries are unlogged, not zero intake. "partial" lists nutrients some entries lack.' };
+      ? { numbers_hidden_by_user: true, days, planned_next_7_days: planned }
+      : { days, planned_next_7_days: planned, targets: { kcal: p.targets.kcal, protein_g: p.targets.proteinG, carbs_g: p.targets.carbsG, fat_g: p.targets.fatG }, note: 'Days with 0 entries are unlogged, not zero intake. "partial" lists nutrients some entries lack.' };
   }
 
   private async hydrationSummary(from: LocalDate, ctx: CoachCtx, p: Prefs, days: number) {
@@ -509,6 +524,29 @@ export class Coach {
         if (date < addDays(ctx.today, -30)) return fail('date must be within the last 30 days.');
         return ok({ ...p, subject: date, changes: [{ field: 'water_entry', from: null, to: a.amount_ml as number, unit: 'ml' }] });
       }
+      case 'propose_meal_plan': {
+        const prefs = await loadPrefs(this.store);
+        if (!prefs.trackers.nutrition) return fail('The user turned the nutrition tracker off.');
+        const dates = [...(a.dates as string[])].sort();
+        if (dates.some((d) => !isValidDate(d) || d < ctx.today || d > addDays(ctx.today, 14))) return fail('dates must be between today and 14 days from now.');
+        const items = await this.mealPlanItems(a, prefs);
+        if (!items.ok) return items;
+        const total = sumNutrients(items.value.map((i) => scaleNutrients(i.input.snapshot, i.input.qty, i.input.unit)!));
+        const kcal = total.partial.kcal ? null : total.kcal;
+        // A single meal may be light; something that looks like a whole day may not.
+        if (new Set(items.value.map((i) => i.meal)).size >= 3 && kcal != null && kcal < GUARDRAILS.kcalTarget.min) {
+          return fail(`A full day must have at least ${GUARDRAILS.kcalTarget.min} kcal; this one has ${Math.round(kcal)}. Add food.`);
+        }
+        const amount = (i: LogInput) => (i.unit === 'serving' ? `${i.qty} × ${i.snapshot.servingLabel ?? 'serving'}` : `${i.qty} ${i.unit === 'ml' ? 'mL' : 'g'}`);
+        return ok({ ...p, subject: '', changes: [
+          { field: 'plan_days', from: null, to: dates.join(','), unit: 'dates' },
+          ...items.value.map((i): Change => ({ field: i.meal, from: null, to: `${i.input.name}, ${amount(i.input)}`, unit: 'text' })),
+          ...(prefs.hideNutritionNumbers ? [] : [
+            ...(kcal != null ? [{ field: 'plan_kcal', from: null, to: Math.round(kcal), unit: 'kcal' } as Change] : []),
+            ...(!total.partial.proteinG ? [{ field: 'plan_protein', from: null, to: Math.round(total.proteinG), unit: 'g' } as Change] : []),
+          ]),
+        ] });
+      }
       case 'propose_create_reminder': {
         return ok({ ...p, subject: '', changes: [
           { field: `reminder_${a.kind}`, from: null, to: a.time as string, unit: 'time' },
@@ -523,6 +561,21 @@ export class Coach {
       default:
         return fail(`Unsupported proposal ${tool}`);
     }
+  }
+
+  /** Resolves the foods of a proposed day; the same check runs again when the user taps Apply. */
+  private async mealPlanItems(a: Record<string, unknown>, prefs: Prefs): Promise<Result<{ meal: string; input: LogInput }[]>> {
+    const out: { meal: string; input: LogInput }[] = [];
+    for (const it of a.items as { meal: string; food_id: string; qty: number; unit: LogInput['unit'] }[]) {
+      const meal = prefs.mealSlots.find((s) => s.toLowerCase() === it.meal.trim().toLowerCase());
+      if (!meal) return fail(`Unknown meal "${it.meal}". Use one of: ${prefs.mealSlots.join(', ')}.`);
+      const f = await this.nutrition.getFood(it.food_id);
+      if (!f) return fail(`Food ${it.food_id} not found. Call search_foods for ids.`);
+      if (!scaleNutrients(f.snapshot, it.qty, it.unit)) return fail(`${f.name} can be measured in: ${allowedUnits(f.snapshot).join(', ')}.`);
+      if (it.unit === 'serving' && it.qty > 20) return fail(`${it.qty} servings of ${f.name} is too much. For grams use unit "g".`);
+      out.push({ meal, input: { name: f.name, sourceKind: 'food', sourceId: f.id, snapshot: f.snapshot, qty: it.qty, unit: it.unit } });
+    }
+    return ok(out);
   }
 
   private async describeEntry(kind: string, id: string): Promise<string | null> {
@@ -649,6 +702,13 @@ export class Coach {
       }
       case 'propose_log_water':
         return { waterId: await this.recovery.addWater(a.amount_ml as number, (a.date as string | null) ?? ctx.today, ctx.now, ctx.tz) };
+      case 'propose_meal_plan': {
+        const items = await this.mealPlanItems(a, await loadPrefs(this.store));
+        if (!items.ok) throw new Error(items.error);
+        const plannedIds: string[] = [];
+        for (const d of a.dates as string[]) for (const i of items.value) plannedIds.push(await this.nutrition.plan(d, i.meal, i.input));
+        return { plannedIds };
+      }
       case 'propose_create_reminder':
         return { reminderId: await this.recovery.saveReminder({ kind: a.kind as 'water', time: a.time as string, weekdays: a.weekdays as number[], enabled: true }) };
       case 'propose_delete_entry':
@@ -720,6 +780,13 @@ export class Coach {
           }
           case 'propose_log_water':
             await this.recovery.removeWater(u.waterId as string);
+            break;
+          case 'propose_meal_plan':
+            // Meals already eaten and logged stay.
+            for (const pid of u.plannedIds as string[]) {
+              const m = await this.store.get<{ status: string }>('planned_meals', pid);
+              if (m?.status === 'planned') await this.nutrition.deletePlanned(pid);
+            }
             break;
           case 'propose_create_reminder':
             await this.recovery.removeReminder(u.reminderId as string);

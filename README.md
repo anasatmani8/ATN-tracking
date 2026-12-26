@@ -56,6 +56,17 @@ To try the app on your own iPhone with no build and no App Store, use Expo Go: s
 3. The first time, iOS asks Expo Go for access to devices on your **local network**: tap **Allow**. If you tapped Don't Allow, turn it on in iPhone Settings → Expo Go → Local Network.
 4. The app loads (the first load takes longer; later ones are quick).
 
+### With the AI coach chat (KI:connect)
+
+The coach can answer questions, suggest training changes and build diet plans. For testing, it runs on your laptop and needs no account.
+
+1. Once: copy `.env.coach.example` to `.env.coach.local` and paste your key after `KI_API_KEY=`. Git ignores that copy; never put the key in any other file.
+2. Check the key: `npm run coach:check`. If it says the key is disabled, sign in at https://chat.kiconnect.nrw to reactivate it.
+3. Start with `npm run phone:coach` instead of `npm run phone`, and scan the QR code. On Windows, allow Node.js on private networks if asked.
+4. In the app: Today → Coach → agree → tap **Make me a diet plan** or type a question. Nothing changes until you tap **Apply**.
+
+The laptop and phone must share a Wi-Fi network (the tunnel does not carry the coach). A published app needs the hosted version instead: `supabase/README.md`, step 5, and an AI contract that allows public use.
+
 ### Seeing changes live
 
 - Leave `npm run phone` running. Save any file (yourself or through Claude Code) and the iPhone updates within a second or two (**Fast Refresh**), keeping the current screen where possible.

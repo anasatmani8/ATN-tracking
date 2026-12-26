@@ -68,6 +68,7 @@ Read tools, answered on the device. Each returns a small JSON summary in canonic
 | `get_exercise_history` | top sets per session, records, current progression rule result |
 | `search_exercises` | id + name + equipment for a query |
 | `get_nutrition_summary` | per-day energy and macros (partial flags) for N days (≤ 30). **Counts only if the user hid nutrition numbers** |
+| `search_foods` | foods by name with ids, allowed units and nutrition (no numbers if the user hid them) |
 | `get_hydration_summary` | per-day water, goal, average over logged days |
 | `get_sleep_summary` | per-night sleep (sleep vs time in bed), quality, averages over logged nights |
 | `get_body_metrics` | weight trend, **only if the body tracker is on** |
@@ -87,6 +88,7 @@ Proposal tools: none writes anything. Each one validates its arguments and creat
 | `propose_set_next_load` | the load to prefill next time for an exercise | — |
 | `propose_set_targets` | water / sleep / energy / protein targets | yes |
 | `propose_log_water` | add a water entry | yes |
+| `propose_meal_plan` | the same meals on 1–7 dates in the meal plan; a full day under 1,200 kcal is refused | yes (meals already logged stay) |
 | `propose_create_reminder` | a water / bedtime / workout / check-in reminder | yes |
 | `propose_delete_entry` | delete a water, food, sleep or measurement entry | yes (restored as a new entry) |
 
@@ -150,7 +152,8 @@ Server secrets (Supabase → Edge Functions → Secrets; never in the app):
 
 | Secret | Default | Meaning |
 | --- | --- | --- |
-| `COACH_PROVIDER` | — (coach off) | `anthropic` or `openai` |
+| `COACH_PROVIDER` | — (coach off) | `anthropic`, `openai` or `kiconnect` |
+| `KI_API_KEY`, `KI_MODEL`, `KI_BASE_URL` | URL: `https://chat.kiconnect.nrw/api/v1` | KI:connect NRW (OpenAI-compatible) |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | — | Key for the chosen provider |
 | `COACH_MODEL` | Anthropic: `claude-opus-5-5`; OpenAI: required (or `OPENAI_MODEL`) | Model id |
 | `COACH_EFFORT` | `medium` | Anthropic effort (`low`…`max`) |
@@ -173,6 +176,8 @@ Switching `COACH_PROVIDER` is safe: old conversations get `provider_mismatch` an
 | Insights engine | `src/domain/coach-insights.ts` |
 | Tool loop and transport | `src/coach/engine.ts`, `src/coach/transport.ts` |
 | Screens | `src/app/coach.tsx`, `src/screens/coach/*`, Today card in `src/app/(tabs)/index.tsx`, Settings section |
+
+**Local coach** (`npm run phone:coach`, `scripts/coach-dev.mts`): the same request handler on the developer's computer, with the key in `.env.coach.local`. The app gets a random token that changes on every start. Development builds only; release builds drop it.
 
 Insights and the change log work for every user, offline and without an account. Chat needs a configured backend, a signed-in account and consent; demo mode never calls the server.
 

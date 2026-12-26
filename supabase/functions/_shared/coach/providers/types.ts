@@ -31,8 +31,13 @@ export interface CoachProvider {
 export type ProviderErrorCode = 'rate_limited' | 'timeout' | 'provider_error' | 'not_configured' | 'invalid_request';
 
 export class ProviderError extends Error {
-  constructor(readonly code: ProviderErrorCode, message: string, readonly retryAfterSec?: number) {
+  // Plain fields: Node runs this file directly in the local coach server and only strips types.
+  readonly code: ProviderErrorCode;
+  readonly retryAfterSec?: number;
+  constructor(code: ProviderErrorCode, message: string, retryAfterSec?: number) {
     super(message);
+    this.code = code;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 

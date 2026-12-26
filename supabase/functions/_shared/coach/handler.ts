@@ -1,5 +1,5 @@
 import {
-  type CoachConfig, type CoachErrorBody, type CoachErrorCode, LIMITS, safetyNote, screenMessage, TOOL_BY_NAME, type TurnInput, type TurnRequest, type TurnResponse,
+  type CoachConfig, type CoachErrorBody, type CoachErrorCode, LIMITS, PROVIDER_IDS, type ProviderId, safetyNote, screenMessage, TOOL_BY_NAME, type TurnInput, type TurnRequest, type TurnResponse,
 } from './contract.ts';
 import { type CoachProvider, isObj, ProviderError } from './providers/types.ts';
 
@@ -53,7 +53,7 @@ const byteLength = (s: string) => new TextEncoder().encode(s).length;
 export function parseTurnRequest(raw: unknown, provider: CoachProvider): TurnRequest | string {
   if (!isObj(raw)) return 'body must be an object';
   const { threadProvider, history, input } = raw;
-  if (threadProvider !== null && threadProvider !== 'anthropic' && threadProvider !== 'openai') return 'threadProvider must be anthropic, openai or null';
+  if (threadProvider !== null && !PROVIDER_IDS.includes(threadProvider as ProviderId)) return `threadProvider must be ${PROVIDER_IDS.join(', ')} or null`;
   if (!Array.isArray(history)) return 'history must be an array';
   if (history.length > LIMITS.maxHistoryMessages) return 'history_too_long';
   const hp = provider.checkHistory(history);
@@ -66,7 +66,7 @@ export function parseTurnRequest(raw: unknown, provider: CoachProvider): TurnReq
     const notes = input.notes ?? [];
     if (!Array.isArray(notes) || notes.length > 5 || notes.some((n) => typeof n !== 'string' || n.length > 300)) return 'input.notes must be up to 5 short strings';
     if (provider.pendingToolCalls(history).length > 0) return 'the last assistant message is waiting for tool results';
-    return { threadProvider, history, input: { type: 'user', text: input.text, context: input.context, notes: notes as string[] } };
+    return { threadProvider: threadProvider as ProviderId | null, history, input: { type: 'user', text: input.text, context: input.context, notes: notes as string[] } };
   }
   if (input.type === 'tool_results') {
     const results = input.results;
@@ -81,7 +81,7 @@ export function parseTurnRequest(raw: unknown, provider: CoachProvider): TurnReq
       if (r.isError != null && typeof r.isError !== 'boolean') return 'isError must be boolean';
     }
     if (new Set(results.map((r) => (r as { id: string }).id)).size !== results.length || results.length !== pending.length) return 'answer every pending tool call exactly once';
-    return { threadProvider, history, input: { type: 'tool_results', results: results as Extract<TurnInput, { type: 'tool_results' }>['results'] } };
+    return { threadProvider: threadProvider as ProviderId | null, history, input: { type: 'tool_results', results: results as Extract<TurnInput, { type: 'tool_results' }>['results'] } };
   }
   return 'input.type must be user or tool_results';
 }

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useFeedback } from '@/components/feedback';
 import { useTheme } from '@/components/theme-context';
-import { Banner, Btn, Card, Empty, IconBtn, ListItem, Loading, Row, Screen, SectionTitle, Sheet, Txt } from '@/components/ui';
+import { Banner, Btn, Card, Chip, Empty, IconBtn, ListItem, Loading, Row, Screen, SectionTitle, Sheet, Txt } from '@/components/ui';
 import { contextLine, screenMessage, type CoachConfig } from '@/coach/contract';
 import { CoachEngine, type EngineEvent } from '@/coach/engine';
 import { CoachError } from '@/coach/transport';
@@ -17,9 +17,12 @@ import { weekdayOf } from '@/domain/time';
 import { InsightCard } from '@/screens/coach/insight-card';
 import { ProposalCard } from '@/screens/coach/proposal-card';
 import { radius, spacing, TOUCH, type } from '@/theme';
-import { cloudEnabled } from '@/sync/cloud';
+import { cloudEnabled, localCoachTransport } from '@/sync/cloud';
 
 const DATA_TABLES = ['sessions', 'session_sets', 'scheduled_workouts', 'programs', 'water_logs', 'sleep_logs', 'checkins', 'reminders', 'prefs', 'progression_decisions'];
+
+/** One-tap first messages: information, a diet plan, or a look at the user's own data. */
+const STARTERS = ['diet', 'training', 'week', 'info', 'sleep'] as const;
 
 type TimelineItem = { at: number; seq: number; kind: 'msg'; msg: Pick<CoachMessage, 'id' | 'role' | 'display_text'> } | { at: number; seq: number; kind: 'action'; action: CoachAction };
 
@@ -95,9 +98,8 @@ export default function CoachScreen() {
     await app.coach.appendMessages(a.thread_id, [{ role: 'event', displayText: applied ? t('coach.event.applied', { what: label, subject: a.preview.subject }) : t('coach.event.declined', { what: label, subject: a.preview.subject }) }], nowMs());
   };
 
-  const send = async () => {
-    if (!transport || !text.trim() || sending) return;
-    const message = text;
+  const send = async (message: string = text) => {
+    if (!transport || !message.trim() || sending) return;
     setText('');
     setOutgoing({ text: message.trim(), at: nowMs() });
     setSending(true);
@@ -127,7 +129,7 @@ export default function CoachScreen() {
     }
   };
 
-  const chatBlocked = !cloudEnabled ? 'noServer' : !transport ? (app.isDemo ? 'demo' : 'signedOut') : !consented ? 'consent' : null;
+  const chatBlocked = !transport ? (!cloudEnabled && !localCoachTransport ? 'noServer' : app.isDemo ? 'demo' : 'signedOut') : !consented ? 'consent' : null;
 
   return (
     <Screen testID="coach-screen" title={t('coach.title')} back scroll={false} padded={false}
@@ -165,7 +167,11 @@ export default function CoachScreen() {
 
         {chatBlocked == null ? (
           <>
-            {shown.length === 0 ? <Empty icon="chatbubbles-outline" title={t('coach.empty.title')} body={t('coach.empty.body')} /> : null}
+            {shown.length === 0 ? <Empty icon="chatbubbles-outline" title={t('coach.empty.title')} body={t('coach.empty.body')} action={(
+              <Row wrap gap={spacing.sm} style={{ justifyContent: 'center' }}>
+                {STARTERS.map((k) => <Chip key={k} testID={`coach-ask-${k}`} label={t(`coach.ask.${k}`)} onPress={() => void send(t(`coach.ask.${k}`))} />)}
+              </Row>
+            )} /> : null}
             {shown.map((it) => it.kind === 'action'
               ? <ProposalCard key={it.action.id} action={it.action} testID={`chat-proposal-${it.action.tool}`} onDecided={(a, applied) => void recordDecision(a, applied)} />
               : <Bubble key={it.msg.id} role={it.msg.role} text={it.msg.display_text} />)}

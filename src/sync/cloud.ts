@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { TransportError, type Transport } from './engine';
@@ -75,6 +76,16 @@ export const supabaseTransport: Transport = {
     }
   },
 };
+
+/**
+ * `npm run phone:coach` runs the coach on the developer's computer: no account needed, the AI key stays there.
+ * Development builds only. The phone reaches it on the host it already loads the app from.
+ */
+const localCoach = __DEV__ ? { port: process.env.EXPO_PUBLIC_COACH_DEV_PORT ?? '', token: process.env.EXPO_PUBLIC_COACH_DEV_TOKEN ?? '' } : { port: '', token: '' };
+const devHost = Platform.OS === 'web' ? globalThis.location?.hostname : Constants.expoConfig?.hostUri?.split(':')[0];
+export const localCoachTransport = localCoach.port && localCoach.token && devHost
+  ? httpCoachTransport({ baseUrl: `http://${devHost}:${localCoach.port}`, anonKey: 'local', accessToken: async () => localCoach.token })
+  : null;
 
 /** AI coach transport: the user's access token authenticates; provider keys live only in the server function. */
 export const coachTransport = httpCoachTransport({
